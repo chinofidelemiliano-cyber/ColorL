@@ -1,3 +1,4 @@
+import {createMatching} from './matching.js';
 import {comparisonInspector} from './color-space.js';
 import {createAcademy} from './academy.js';
 import {parseInstrumentCsv} from './instrument-import.js';
@@ -82,6 +83,7 @@ function render(){
  const content={...lab.views,espectral:colorTools.spectralView,calidad:quality.view,ingenieria:engineering.view,preparados:prepared.view,inicio:dashboard,mediciones:measurements,correcciones:simulation,asistente:assistant,academia:academy.view,calculadoras:calculators,historial:reports,usuarios:users};
  $('#main').innerHTML=(content[state.view] || (()=>collection(state.view)))();
  initializeTheme();
+ if(state.view==='igualacion')matching.repaint();
  if(state.view==='mediciones')$('#measure').querySelectorAll('select[name$=Format]').forEach(toggleMeasurementFormat);
  if(state.view==='inicio') chart();
  if(state.view==='usuarios') loadUsers();
@@ -525,6 +527,10 @@ document.addEventListener('click',async event=>{
  const el=event.target.closest('button');if(!el)return;
  try{
   const d=el.dataset;
+  if(Object.keys(d).some(key=>key.startsWith('match'))){
+   el.disabled=true;
+   try{if(await matching.click(el))return;}finally{el.disabled=false;}
+  }
   if(Object.keys(d).some(key=>key.startsWith('lab'))){
    el.disabled=true;
    try{if(await lab.click(el))return;}finally{el.disabled=el.dataset.saved==='true';}
@@ -650,6 +656,12 @@ document.addEventListener('submit',async event=>{
    try{await inventory.submit(form);}finally{if(button)button.disabled=false;}
    return;
   }
+  if(form.dataset.matchForm){
+   const button=event.submitter;
+   if(button)button.disabled=true;
+   try{await matching.submit(form);}finally{if(button)button.disabled=false;}
+   return;
+  }
   if(form.dataset.lab){
    const button=event.submitter;
    if(button)button.disabled=true;
@@ -758,7 +770,7 @@ document.addEventListener('input',event=>{
  }
  if(el.id==='hue')$('#hue-result').textContent=el.value+'° · Complementario '+((Number(el.value)+180)%360)+'°';
 });
-document.addEventListener('change',event=>{lab.change(event.target);lab.input(event.target);engineering.change(event.target);quality.change(event.target);if(event.target.form?.id==='measure'&&['pFormat','mFormat'].includes(event.target.name))toggleMeasurementFormat(event.target);if(event.target.id==='chart-days'){state.chartDays=Number(event.target.value);render();$('#chart-days').focus();}});
+document.addEventListener('change',event=>{matching.change(event.target);lab.change(event.target);lab.input(event.target);engineering.change(event.target);quality.change(event.target);if(event.target.form?.id==='measure'&&['pFormat','mFormat'].includes(event.target.name))toggleMeasurementFormat(event.target);if(event.target.id==='chart-days'){state.chartDays=Number(event.target.value);render();$('#chart-days').focus();}});
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&!dialog.open&&$('#sidebar').classList.contains('open'))setMobileMenu(false,true);
  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();search();}
@@ -773,7 +785,8 @@ const references=createReferenceLibrary({state,esc,field,btn,modal,api,refresh,r
 const prepared=createPrepared({state,field,esc,heading,btn,modal,api,refresh,render,toast,delta:(a,b)=>differences(a,b).e[0],recipe});
 const quality=createQuality({state,esc,field,heading,btn,modal,api,refresh,render,toast,download});
 const colorTools=createColorTools({state,esc,field,heading,btn,modal,api,refresh,render,toast,delta:(a,b)=>differences(a,b).e[0],labColor});
-const lab=createLab({state,esc,field,heading,btn,modal,auth,api,refresh,render,toast,statusTag,delta:(pattern,sample)=>differences(pattern,sample).e[0]});
+const matching=createMatching({state,esc,field,btn,api,refresh,toast,modal,download});
+const lab=createLab({state,esc,field,heading,btn,modal,auth,api,refresh,render,toast,statusTag,matching,delta:(pattern,sample)=>differences(pattern,sample).e[0]});
 initializeTheme();
 try{
  const result=await api('me');

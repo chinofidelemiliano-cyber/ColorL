@@ -1,3 +1,4 @@
+import {comparison,validateMatchingRecord} from './public/matching-model.js';
 import {standardValue,standardKey} from './public/color-standards.js';
 import {validateSeries} from './public/spectral-model.js';
 import {inventoryRows} from './inventory-api.js';
@@ -43,7 +44,7 @@ function isOwnerBootstrap(config,email,code){
 const shareScopes = ['Todo el equipo','Laboratorio y supervisión','Solo supervisión'];
 const inkCode = code => String(code??'').trim().normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
 const inkTechnology = technology => ['Base agua','UV','Base solvente'].includes(technology);
-const kinds = new Set(['colores','formulas','mediciones','correcciones','inventario','anilox','academia','componentes','tintas','caracterizaciones','catalogos','curvas','calidad-estudios','calidad-acciones','preparados','pack-color','ing-cilindro','ing-maquina','ing-suaje','ing-yunque','ing-material','ing-calculo','ing-orden']);
+const kinds = new Set(['colores','formulas','mediciones','correcciones','inventario','anilox','academia','componentes','tintas','caracterizaciones','catalogos','curvas','calidad-estudios','calidad-acciones','preparados','pack-color','ing-cilindro','ing-maquina','ing-suaje','ing-yunque','ing-material','ing-calculo','ing-orden','igualacion','igualacion-prueba']);
 
 async function body(req,limit=200000) {
  let data = '';
@@ -204,16 +205,17 @@ export async function handleApi(req,{query,batch,config,secure,allowAuth,verifyL
    }
    return fail(400,'Borrador inválido');
   }
-  if(path==='/api/prepared-photo' && method==='GET'){
+  const photoKind=path==='/api/match-photo'?'igualacion':path==='/api/prepared-photo'?'preparados':null;
+  if(photoKind && method==='GET'){
    const id=Number(url.searchParams.get('id'));
    if(!Number.isSafeInteger(id)||id<=0)return fail(404,'Fotografía no disponible.');
    const record=await query(`SELECT source.data,json_extract(r.value,'$.photoType') AS type FROM records r
     JOIN catalog_sources source ON source.id=json_extract(r.value,'$.photo') AND source.owner=r.owner
-    WHERE r.id=? AND r.owner=? AND r.kind='preparados'`).get(id,owner);
+    WHERE r.id=? AND r.owner=? AND r.kind=?`).get(id,owner,photoKind);
    if(!record||!['image/png','image/jpeg','image/webp'].includes(record.type))return fail(404,'Fotografía no disponible.');
    return new Response(Uint8Array.from(atob(record.data),c=>c.charCodeAt(0)),{headers:{'Content-Type':record.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }
-  if(path==='/api/prepared-photo' && method==='POST'){
+  if(photoKind && method==='POST'){
    if(['operador','estudiante'].includes(session.role))return fail(403,'Permiso insuficiente');
    const {id,filename,data}=await body(req,1370000);
    if(!Number.isSafeInteger(id)||typeof filename!=='string'||!filename.trim()||filename.length>180||typeof data!=='string'||
@@ -224,11 +226,11 @@ export async function handleApi(req,{query,batch,config,secure,allowAuth,verifyL
    const source=crypto.randomUUID(), updated=now();
    const result=await batch([
     [`INSERT INTO catalog_sources(id,owner,filename,data) SELECT ?,?,?,? FROM records
-       WHERE id=? AND owner=? AND kind='preparados' AND status<>'Archivada'`,[source,owner,filename,data,id,owner]],
+       WHERE id=? AND owner=? AND kind=? AND status<>'Archivada'`,[source,owner,filename,data,id,owner,photoKind]],
     [`UPDATE records SET value=json_set(value,'$.photo',?,'$.photoType',?),updated=?
-       WHERE id=? AND owner=? AND kind='preparados' AND EXISTS(SELECT 1 FROM catalog_sources WHERE id=? AND owner=?)`,[source,type,updated,id,owner,source,owner]],
+       WHERE id=? AND owner=? AND kind=? AND EXISTS(SELECT 1 FROM catalog_sources WHERE id=? AND owner=?)`,[source,type,updated,id,owner,photoKind,source,owner]],
     [`INSERT INTO history(actor,record_id,snapshot,created) SELECT ?,id,json_object('kind',kind,'title',title,'value',json(value),'status',status),?
-      FROM records WHERE id=? AND owner=? AND kind='preparados' AND json_extract(value,'$.photo')=?`,[owner,updated,id,owner,source]]
+      FROM records WHERE id=? AND owner=? AND kind=? AND json_extract(value,'$.photo')=?`,[owner,updated,id,owner,photoKind,source]]
    ]);
    if(!result[1].changes)return fail(404,'El lote no está disponible.');
    return json(200,{ok:true});
@@ -414,6 +416,26 @@ export async function handleApi(req,{query,batch,config,secure,allowAuth,verifyL
    const review = ['administrador','supervisor'].includes(session.role);
    const reviewing = existing?.kind==='formulas' && kind==='formulas' && review && ['En revisión','Aprobada','Compartida'].includes(existing.status) && (['Aprobada','Compartida'].includes(status)||(existing.status==='En revisión'&&status==='Rechazada'));
    if ((id != null && (!existing || existing.kind!==kind || (existing.owner!==owner && !reviewing))) || (session.role==='estudiante' && kind!=='academia') || (session.role==='operador' && kind!=='mediciones') || (kind==='formulas' && ['Aprobada','Compartida','Rechazada'].includes(status) && !reviewing)) return fail(403,'Permiso insuficiente');
+   if(['igualacion','igualacion-prueba'].includes(kind)){
+    try{validateMatchingRecord(kind,value);}catch(error){return fail(400,error.message);}
+    if(kind==='igualacion-prueba'){
+     if(existing)return fail(409,'Conserva la medición y registra otra prueba.');
+     const project=await query("SELECT value FROM records WHERE id=? AND owner=? AND kind='igualacion' AND status<>'Archivada'").get(value.matchId,owner);
+     if(!project)return fail(404,'Igualación no disponible.');
+     const reference=JSON.parse(project.value);
+     const process={...reference.process};
+     if(value.variant){
+      if(typeof value.variant.anilox!=='string'||!value.variant.anilox.trim()||!Number.isFinite(value.variant.bcm)||value.variant.bcm<=0)
+       return fail(400,'Indica un anilox alternativo y su BCM real positivo.');
+      process.anilox=value.variant.anilox.trim();process.bcm=String(value.variant.bcm);
+     }
+     Object.assign(value,{process,target:reference.target,metric:reference.metric,tolerance:reference.tolerance});
+    }else{
+     const previous=existing?JSON.parse(existing.value):null;
+     delete value.photo;delete value.photoType;
+     if(previous?.photo)Object.assign(value,{photo:previous.photo,photoType:previous.photoType});
+    }
+   }
    if(kind==='preparados'){
     const previous=existing?JSON.parse(existing.value):null;
     const validDate=/^\d{4}-\d{2}-\d{2}$/.test(value.date||'')&&Number.isFinite(Date.parse(value.date))&&new Date(value.date).toISOString().slice(0,10)===value.date;
@@ -481,6 +503,16 @@ export async function handleApi(req,{query,batch,config,secure,allowAuth,verifyL
      const duplicate=await query("SELECT id FROM records WHERE owner=? AND kind='colores' AND status<>'Archivada' AND json_extract(value,'$.standardKey')=? AND id<>?").get(owner,value.standardKey,existing?.id??0);
      if(duplicate)return fail(409,'Ya hay un patrón con este código, colección y condiciones.');
     }else delete value.standardKey;
+   }
+   if(kind==='formulas'&&!existing&&value.matchTrialId!=null){
+    const row=await query("SELECT value FROM records WHERE id=? AND owner=? AND kind='igualacion-prueba'").get(value.matchTrialId,owner);
+    if(!row)return fail(404,'Prueba final no disponible.');
+    const trial=JSON.parse(row.value);
+    if(!trial.verified||!trial.parts?.length||!trial.final||trial.matchId!==value.matchId||comparison(trial.target,trial.final,trial.metric)>trial.tolerance)
+     return fail(400,'Selecciona un resultado final comprobado y dentro de tolerancia.');
+    const already=await query("SELECT id FROM records WHERE owner=? AND kind='formulas' AND status<>'Archivada' AND json_extract(value,'$.matchTrialId')=?").get(owner,value.matchTrialId);
+    if(already)return fail(409,'La prueba ya tiene una fórmula en revisión.');
+    Object.assign(value,{targetLab:trial.target,finalLab:trial.final});
    }
    if(kind==='formulas'){
     const prior=existing?JSON.parse(existing.value):null;

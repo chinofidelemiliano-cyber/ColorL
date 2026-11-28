@@ -6,13 +6,16 @@ import {encodeFile,extractCatalog,parseSeparated} from './catalog-import.js';
 export const inkFields=[
  ['code','Código'],['manufacturer','Fabricante'],['family','Familia'],['technology','Tecnología',technologies],
  ['pigment','Pigmento'],['colorName','Nombre del color'],['color','Muestra sRGB','color'],['resin','Resina o vehículo'],
- ['strength','Fuerza colorante y unidad'],['compatibility','Familias compatibles (separadas por comas)'],['substrates','Sustratos compatibles (separados por comas)'],
+ ['strength','Fuerza colorante y unidad'],['supplier','Proveedor'],['chromaticFamily','Familia cromática'],
+ ['inkOpacity','Opacidad y método'],['transparency','Transparencia y método'],['measuredLab','LAB medido (L*, a*, b*)'],
+ ['applicationConditions','Condiciones de aplicación y medición','textarea'],['inkSpectrum','Reflectancia (nm, % por línea)','textarea'],
+ ['lightResistance','Resistencia a la luz y método'],['chemicalResistance','Resistencia química y método'],['priceKg','Costo por kg','number'],['priceCurrency','Moneda'],['compatibility','Familias compatibles (separadas por comas)'],['substrates','Sustratos compatibles (separados por comas)'],
  ['inactive','Sin existencia disponible','checkbox'],['stockGrams','Existencia (g), si se conoce','number'],['manufacturerVerified','Dosificación confirmada con ficha del fabricante','checkbox'],
  ['application','Aplicación',['',...symptoms]],['diagnosisDirection','Objetivo de la intervención'],['doseMin','Dosificación mínima documentada (% sobre masa inicial)','number'],['doseMax','Dosificación máxima documentada (% sobre masa inicial)','number'],
  ['reference','Referencia de la ficha técnica'],['procedure','Procedimiento del fabricante y fundamento','textarea'],['risks','Riesgos, límites y verificación','textarea']
 ];
 
-export function createLab({state,esc,field,heading,btn,modal,auth,api,refresh,render,toast,statusTag,delta}){
+export function createLab({state,esc,field,heading,btn,modal,auth,api,refresh,render,toast,statusTag,delta,matching}){
  const query=(root,selector)=>root.querySelector(selector);
  const views={};
  const pending=new WeakMap();
@@ -112,13 +115,13 @@ export function createLab({state,esc,field,heading,btn,modal,auth,api,refresh,re
   '<h3>Tintas que realmente pesaste</h3><div data-recipe-parts>'+recipeRow()+'</div>'+
   '<div class="form-actions">'+btn('Agregar tinta','data-lab-add-part','plus')+btn('Cargar componentes CSV','data-lab-import-recipe','file')+
   '<button class="primary" name="action" value="save">Guardar receta medida</button></div>'+output+'</form>';
- views.igualacion=()=>heading('Nueva fórmula de Pantone','Guarda tus recetas medidas y escala una mezcla existente al tamaño de lote que necesitas.')+
+ views.igualacion=()=>heading('Igualación y formulación','Compara el producto terminado con el patrón y documenta las condiciones de producción.')+matching.wrapper(
   workflowView()+
   '<details class="panel lab-detail"><summary>Diagnóstico de impresión</summary><form data-lab="defect"><div class="form-grid">'+
   field('defect','Síntoma observado',defectNames)+'</div><div class="form-actions"><button class="primary">Consultar procedimiento</button></div>'+output+'</form></details>'+
   '<details class="panel lab-detail"><summary>Diagnóstico fisicoquímico</summary><form data-lab="diagnostic"><div class="form-grid">'+
   field('application','Propiedad',symptoms)+field('direction','Objetivo (tal como figura en la ficha)','text','',true)+field('technology','Tecnología',technologies)+
-  field('family','Familia exacta de la tinta','text','',true)+field('substrate','Sustrato exacto','text','',true)+field('batch','Masa del lote (g)','number','',true)+'</div><div class="form-actions"><button class="primary">Buscar productos documentados</button></div>'+output+ '</form></details>';
+  field('family','Familia exacta de la tinta','text','',true)+field('substrate','Sustrato exacto','text','',true)+field('batch','Masa del lote (g)','number','',true)+'</div><div class="form-actions"><button class="primary">Buscar productos documentados</button></div>'+output+ '</form></details>');
  function recipeLab(input,required=false){
   const values=[input.lab0,input.lab1,input.lab2];
   if(!required&&values.every(value=>!value?.trim()))return null;
@@ -224,6 +227,14 @@ export function createLab({state,esc,field,heading,btn,modal,auth,api,refresh,re
    case 'ink':{
     const {title,...value}=input;const id=Number(form.dataset.id)||undefined;
     if(value.stockGrams!==''&&(!Number.isFinite(Number(value.stockGrams))||Number(value.stockGrams)<0))throw new Error('La existencia debe ser positiva o cero.');
+    if(value.measuredLab.trim()&&!value.applicationConditions.trim())throw new Error('Documenta las condiciones de aplicación y medición.');
+    if(value.measuredLab.trim())readLab(value.measuredLab,'CIELAB');
+    if(value.inkSpectrum.trim()){
+     if(!value.applicationConditions.trim())throw new Error('Documenta las condiciones de la reflectancia.');
+     spectrum(value.inkSpectrum);
+    }
+    if(value.priceKg!==''&&(!Number.isFinite(Number(value.priceKg))||Number(value.priceKg)<0||!value.priceCurrency.trim()))
+     throw new Error('Registra un costo válido y su moneda.');
     if(!value.code.trim())throw new Error('El código es obligatorio.');
     if(inks().some(r=>r.id!==id&&normalize(r.value.code)===normalize(value.code)))throw new Error('Ya existe una tinta con ese código.');
     if(value.manufacturerVerified==='on'){

@@ -224,3 +224,37 @@ export function recipeVariants(records, inks, {code, conditions, grams, target},
    (a.distance??Infinity)-(b.distance??Infinity)||Number(b.measured)-Number(a.measured)||
    Number(b.approved)-Number(a.approved)||b.record.id-a.record.id);
 }
+
+// Interpolar entre dosis probadas del mismo colorante evita extrapolar fuera del ensayo.
+export function localCorrections(trials,inks,{target,current,conditions,parts},delta){
+ if(!matchingParts(parts,inks,conditions))return [];
+ const baseline=delta(target,current), mass=total(parts), groups=new Map();
+ for(const {value:v} of trials){
+  if(v.verified!==true||v.mode!=='ajuste'||!compatible(v.conditions,conditions)||
+    !validLab(v.before)||!validLab(v.after)||delta(current,v.before)>1||
+    !matchingParts(v.parts,inks,conditions)||!sameRecipe(parts,v.parts)||
+    v.additions?.length!==1||!allAvailable(v.additions,inks,conditions))continue;
+  const [{id,grams}]=v.additions, keyed=grams/total(v.parts), rate=Number(keyed.toPrecision(8));
+  const bins=groups.get(id)||new Map(), observations=bins.get(rate)||[];
+  observations.push(v.after.map((value,i)=>value-v.before[i]));
+  bins.set(rate,observations);groups.set(id,bins);
+ }
+ return [...groups].flatMap(([id,bins])=>{
+  const levels=[...bins].sort(([a],[b])=>a-b);
+  let best;
+  for(let i=1;i<levels.length;i++){
+   const [lo,first]=levels[i-1], [hi,second]=levels[i];
+   for(let step=1;step<10;step++){
+    const weight=step/10, grams=mass*(lo+weight*(hi-lo));
+    const add=[{id,grams}];
+    if(!enoughStock(add,inks))continue;
+    const scenarios=first.flatMap(a=>second.map(b=>current.map((value,j)=>value+a[j]*(1-weight)+b[j]*weight)));
+    if(scenarios.some(lab=>!validLab(lab)))continue;
+    const distances=scenarios.map(lab=>delta(target,lab)), worst=Math.max(...distances);
+    if(worst>=baseline||best&&worst>=best.worst)continue;
+    best={id,add,worst,best:Math.min(...distances),rates:[lo,hi],count:first.length+second.length};
+   }
+  }
+  return best?[best]:[];
+ }).sort((a,b)=>a.worst-b.worst).slice(0,3);
+}

@@ -119,3 +119,9 @@ En **Calidad**, selecciona el tipo de carta según cómo obtuviste los datos. Co
 Escribe el código, captura por separado L*, a* y b* medidos, y registra las condiciones de impresión, incluido el recubrimiento. Escribe el nombre, el proveedor y los gramos ocupados de cada tinta. Para importar componentes, usa un CSV con las columnas `nombre`, `proveedor` y `gramos`. Revisa e incorpora los datos en **Guardar receta medida**.
 
 Para volver a preparar el color, escribe el mismo código e indica las condiciones del nuevo trabajo y la cantidad en kg o g. **Buscar y escalar receta** prioriza recetas medidas con el mismo material, lineatura, BCM, recubrimiento e iluminante/observador. Cuando faltan antecedentes comparables, la mezcla escalada es un punto de partida para una prueba. La absorción, la transferencia, el acabado y la iluminación requieren mediciones comparables para justificar un cambio de composición.
+
+## Igualación del producto terminado
+
+En **Nueva fórmula de Pantone**, crea una igualación y guarda el patrón medido, las condiciones y la tolerancia acordada. **Receta manual** abre el flujo anterior. El informe y la gráfica distinguen la lectura final de las pruebas de tinta y acabado. Al modificar condiciones, las pruebas anteriores conservan su contexto. Para reutilizar un perfil de acabado, registra la fórmula, familia, lote, soporte, anilox, aportes y condiciones de medición.
+
+La compensación es local al par medido. Las dosis se apoyan en pruebas compatibles, con un objetivo compensado antes del acabado cuando corresponde. El cálculo espectral es una integración aproximada en 380–780 nm y no modela fluorescencia. Los conjuntos de observadores e iluminantes son un subconjunto de [Colour](https://github.com/colour-science/colour/tree/develop/colour/colorimetry/datasets) con revisión fija indicada dentro de [matching-cie.js](public/matching-cie.js) y su [licencia BSD](public/matching-cie-LICENSE.txt).
